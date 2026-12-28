@@ -27,6 +27,8 @@ private const val INVALID_STOP_ID_BODY =
         "\"message\":\"origin and destination must be stop ids (letters, digits, ':', '_', '-'), 1-48 chars\"}}"
 private const val INVALID_DATE_BODY =
     "{\"error\":{\"code\":\"invalid_date\",\"message\":\"date must be YYYYMMDD\"}}"
+private const val DATE_NOT_COVERED_BODY =
+    "{\"error\":{\"code\":\"date_not_covered\",\"message\":\"no timetable is loaded for this date\"}}"
 private const val INVALID_TIME_BODY =
     "{\"error\":{\"code\":\"invalid_time\",\"message\":\"time must be HHmm\"}}"
 
@@ -44,7 +46,8 @@ private const val INVALID_TIME_BODY =
  * - GET /api/v1/{code}/trip/plan-proto?origin=&destination=&date=&time=
  *   origin/destination: "{PREFIX}:"-prefixed stop or station id (prefix optional)
  *   date: YYYYMMDD, time: HHmm — default to now in the region's timezone
- *   Returns JourneyList protobuf bytes; errors are JSON envelopes.
+ *   Returns JourneyList protobuf bytes; errors are JSON envelopes, including
+ *   422 `date_not_covered` for a date outside the loaded timetables.
  */
 fun Application.configureRegionTripRoutes() {
     val services = LinkedHashMap<String, RegionTripService>()
@@ -128,6 +131,15 @@ internal fun Application.regionTripRoutes(spec: RegionSpec, service: RegionTripS
             if (!service.knowsStop(originId) || !service.knowsStop(destinationId)) {
                 // StatusPages owns 404 bodies app-wide (ErrorEnvelope + correlationId).
                 return@get call.respond(HttpStatusCode.NotFound)
+            }
+
+            // An empty list would read as "no trips run"; say we do not know.
+            if (!service.covers(date ?: service.today())) {
+                return@get call.respondText(
+                    text = DATE_NOT_COVERED_BODY,
+                    contentType = ContentType.Application.Json,
+                    status = HttpStatusCode.UnprocessableEntity,
+                )
             }
 
             val journeyList = service.planProto(originId, destinationId, date, time)

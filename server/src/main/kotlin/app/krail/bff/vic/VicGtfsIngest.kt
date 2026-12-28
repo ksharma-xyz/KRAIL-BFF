@@ -1,5 +1,6 @@
 package app.krail.bff.vic
 
+import app.krail.bff.router.DateWindow
 import app.krail.bff.router.GtfsFeed
 import app.krail.bff.router.GtfsParser
 import app.krail.bff.router.RouterModel
@@ -27,20 +28,26 @@ object VicGtfsIngest {
     /** Metropolitan Melbourne scope: metro train, tram, bus, SkyBus. */
     val METRO_FOLDERS = listOf("2", "3", "4", "11")
 
-    fun loadFeeds(rootDir: Path, folders: List<String> = METRO_FOLDERS): List<GtfsFeed> =
+    fun loadFeeds(
+        rootDir: Path,
+        folders: List<String> = METRO_FOLDERS,
+        window: DateWindow? = null,
+    ): List<GtfsFeed> =
         folders.map { folder ->
             val zip = rootDir.resolve(folder).resolve("google_transit.zip")
             require(Files.isRegularFile(zip)) { "missing GTFS zip: $zip" }
-            GtfsParser.parseFeed(ZipGtfsSource(folder, zip))
+            GtfsParser.parseFeed(ZipGtfsSource(folder, zip), window)
         }
 
     fun buildModel(
         rootDir: Path,
         folders: List<String> = METRO_FOLDERS,
         builtAtEpochSec: Long = 0L,
+        window: DateWindow? = null,
     ): RouterModel = RouterModelBuilder.build(
-        feeds = loadFeeds(rootDir, folders),
+        feeds = loadFeeds(rootDir, folders, window),
         sourceLabel = "vic-gtfs:${folders.joinToString("+")}",
         builtAtEpochSec = builtAtEpochSec,
+        window = window,
     )
 }

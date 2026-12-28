@@ -144,6 +144,16 @@ class RegionTripRoutesTest {
     }
 
     @Test
+    fun `a date outside the loaded timetables is not reported as no trips`() = testApplication {
+        val svc = vicService()
+        application { regionTripRoutes(RegionRegistry.vic, svc) }
+
+        val response = client.get("/api/v1/vic/trip/plan-proto?origin=A&destination=D&date=20260502")
+        assertEquals(HttpStatusCode.UnprocessableEntity, response.status)
+        assertContains(response.bodyAsText(), "date_not_covered")
+    }
+
+    @Test
     fun `registry is well-formed`() {
         val codes = RegionRegistry.all.map { it.code }
         assertEquals(codes.toSet().size, codes.size, "duplicate region codes")

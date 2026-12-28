@@ -2,6 +2,7 @@ package app.krail.bff.tools
 
 import app.krail.bff.region.RegionGtfsIngest
 import app.krail.bff.region.RegionRegistry
+import app.krail.bff.router.DateWindow
 import app.krail.bff.router.RaptorRouter
 import app.krail.bff.router.RouterModel
 import app.krail.bff.router.RouterSnapshot
@@ -17,7 +18,7 @@ import java.util.Random
  * Offline benchmark for the journey-planning core. Manual tooling, same
  * spirit as BuildStopsDataset — not part of the serving path.
  *
- * Usage: routerBench <gtfsPath> [snapshotPath] [foldersCsv] [dateIso] [region]
+ * Usage: routerBench <gtfsPath> [snapshotPath] [foldersCsv] [dateIso] [region] [windowStartIso] [windowDays]
  *   gtfsPath     vic: directory containing <folder>/google_transit.zip
  *                single-feed regions: the region's GTFS zip, or a directory
  *                containing it under its published name
@@ -26,7 +27,9 @@ import java.util.Random
  *   foldersCsv   vic only: folders to ingest (default 2,3,4,11)
  *   dateIso      query date (default: first Tuesday inside the dataset calendar)
  *   region       vic (default) or any single-feed RegionRegistry code
- *                (qld, akl, wlg, bos, ber, prg)
+ *                (qld, akl, wlg, bos, ber, prg, nyc)
+ *   windowStartIso, windowDays  keep only service in this window (default
+ *                14 days; no window when the start is blank)
  */
 fun main(args: Array<String>) {
     require(args.isNotEmpty()) { "usage: routerBench <gtfsPath> [snapshotPath] [foldersCsv] [dateIso] [region]" }
@@ -43,11 +46,15 @@ fun main(args: Array<String>) {
     }
     val folders = arg(2)?.split(",") ?: VicGtfsIngest.METRO_FOLDERS
 
+    val window = arg(5)?.let {
+        DateWindow.starting(LocalDate.parse(it, DateTimeFormatter.ISO_DATE), arg(6)?.toInt() ?: 14)
+    }
+
     val buildStart = System.nanoTime()
     var model: RouterModel? = if (region == "vic") {
-        VicGtfsIngest.buildModel(gtfsPath, folders, builtAtEpochSec = System.currentTimeMillis() / 1000)
+        VicGtfsIngest.buildModel(gtfsPath, folders, System.currentTimeMillis() / 1000, window)
     } else {
-        RegionGtfsIngest.buildModel(spec, gtfsPath, builtAtEpochSec = System.currentTimeMillis() / 1000)
+        RegionGtfsIngest.buildModel(spec, gtfsPath, System.currentTimeMillis() / 1000, window)
     }
     val buildMs = (System.nanoTime() - buildStart) / 1_000_000
     printStats(model!!, buildMs)
