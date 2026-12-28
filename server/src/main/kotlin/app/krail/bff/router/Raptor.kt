@@ -52,11 +52,12 @@ class RaptorRouter(private val model: RouterModel) {
         date: LocalDate,
         depSecSinceMidnight: Int,
         maxRounds: Int = DEFAULT_MAX_ROUNDS,
+        dayOffsets: IntArray = WHOLE_DAYS,
     ): List<Journey> {
         val sources = model.stopsForId(fromId)
         val targets = model.stopsForId(toId)
         if (sources.isEmpty() || targets.isEmpty()) return emptyList()
-        return planStops(sources, targets, date, depSecSinceMidnight, maxRounds)
+        return planStops(sources, targets, date, depSecSinceMidnight, maxRounds, dayOffsets)
     }
 
     fun planStops(
@@ -65,9 +66,11 @@ class RaptorRouter(private val model: RouterModel) {
         date: LocalDate,
         depSec: Int,
         maxRounds: Int = DEFAULT_MAX_ROUNDS,
+        /** Starts of D, D-1 and D+1 in seconds after D starts; see [ServiceDay.offsets]. */
+        dayOffsets: IntArray = WHOLE_DAYS,
     ): List<Journey> {
         require(maxRounds in 1..MAX_ROUNDS_LIMIT) { "maxRounds out of range" }
-        val s = State(model, date, maxRounds)
+        val s = State(model, date, maxRounds, dayOffsets)
         s.run(sources, targets, depSec)
         return s.collectJourneys(targets, depSec)
     }
@@ -84,7 +87,12 @@ class RaptorRouter(private val model: RouterModel) {
         val walkSec = IntArray(stopCount)
     }
 
-    private inner class State(val m: RouterModel, date: LocalDate, val maxRounds: Int) {
+    private inner class State(
+        val m: RouterModel,
+        date: LocalDate,
+        val maxRounds: Int,
+        val offsets: IntArray,
+    ) {
         val stopCount = m.stopCount
         val rounds = Array(maxRounds + 1) { Round(stopCount) }
         val best = IntArray(stopCount) { INF }
@@ -189,7 +197,7 @@ class RaptorRouter(private val model: RouterModel) {
                                 p, base, nStops, tripsStart, tripsEnd, stopsOff, startPos, pos, s, prev, cur
                             )
                         } else {
-                            val a = m.arrivals[slot] + DAY_OFFSETS[curDayFlag]
+                            val a = m.arrivals[slot] + offsets[curDayFlag]
                             if (a < best[s] && a < targetBound) {
                                 cur.arr[s] = a
                                 best[s] = a
@@ -207,7 +215,7 @@ class RaptorRouter(private val model: RouterModel) {
                     val tau = prev.arr[s]
                     if (tau >= INF) continue
                     val curDepAbs = if (curTrip >= 0) {
-                        m.departures[base + (curTrip - tripsStart) * nStops + pos] + DAY_OFFSETS[curDayFlag]
+                        m.departures[base + (curTrip - tripsStart) * nStops + pos] + offsets[curDayFlag]
                     } else {
                         INF
                     }
@@ -215,9 +223,9 @@ class RaptorRouter(private val model: RouterModel) {
                         val fifo = m.patternFifo[stopsOff + pos]
                         var bestDep = curDepAbs
                         for (day in 0 until 3) {
-                            val t = earliestTrip(base, nStops, tripsStart, tripsEnd, pos, tau - DAY_OFFSETS[day], dayServices[day], fifo)
+                            val t = earliestTrip(base, nStops, tripsStart, tripsEnd, pos, tau - offsets[day], dayServices[day], fifo)
                             if (t >= 0) {
-                                val dep = m.departures[base + (t - tripsStart) * nStops + pos] + DAY_OFFSETS[day]
+                                val dep = m.departures[base + (t - tripsStart) * nStops + pos] + offsets[day]
                                 if (dep < bestDep) {
                                     bestDep = dep
                                     curTrip = t
@@ -257,7 +265,7 @@ class RaptorRouter(private val model: RouterModel) {
             cur: Round,
         ) {
             for (day in 0 until 3) {
-                val off = DAY_OFFSETS[day]
+                val off = offsets[day]
                 val active = dayServices[day]
                 for (j in tripsStart until tripsEnd) {
                     val tBase = base + (j - tripsStart) * nStops
@@ -408,7 +416,7 @@ class RaptorRouter(private val model: RouterModel) {
                         val t = round.trip[s]
                         val bPos = round.boardPos[s]
                         val aPos = round.alightPos[s]
-                        val offset = DAY_OFFSETS[round.dayFlag[s].toInt()]
+                        val offset = offsets[round.dayFlag[s].toInt()]
                         val stopsOff = m.patternStopsOffset[p]
                         val nStops = m.patternStopsOffset[p + 1] - stopsOff
                         val timesBase = m.patternTimesBase[p] + (t - m.patternTripsOffset[p]) * nStops
@@ -467,7 +475,7 @@ class RaptorRouter(private val model: RouterModel) {
         private const val MAX_ROUNDS_LIMIT = 8
         private const val INF = Int.MAX_VALUE / 2
         private const val DAY = 86_400
-        private val DAY_OFFSETS = intArrayOf(0, -DAY, DAY)
+        private val WHOLE_DAYS = intArrayOf(0, -DAY, DAY)
         private const val TYPE_SOURCE: Byte = 1
         private const val TYPE_RIDE: Byte = 2
         private const val TYPE_WALK: Byte = 3
