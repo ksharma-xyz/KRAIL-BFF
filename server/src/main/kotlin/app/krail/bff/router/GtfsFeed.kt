@@ -19,6 +19,10 @@ class GtfsFeed(
     val stopTimes: StopTimesTable,
     /** Usable stop-to-stop transfers (types 0/1/2), station ids expanded to children. */
     val transfers: List<GtfsTransfer>,
+    /** Stop index → the feed's own minimum time to change vehicles there. */
+    val changeSeconds: Map<Int, Int>,
+    /** Trip pairs that connect without a change time: in-seat or guaranteed. */
+    val continuations: List<GtfsContinuation>,
 )
 
 class GtfsStop(
@@ -36,6 +40,8 @@ class GtfsRoute(val id: String, val shortName: String, val longName: String, val
 class GtfsTrip(val id: String, val routeIdx: Int, val serviceIdx: Int, val headsign: String?)
 
 class GtfsTransfer(val fromStop: Int, val toStop: Int, val seconds: Int)
+
+class GtfsContinuation(val fromTrip: Int, val toTrip: Int)
 
 /**
  * Flat stop_times columns; one entry per row. Times are seconds since the

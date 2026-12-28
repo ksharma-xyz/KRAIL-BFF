@@ -24,8 +24,23 @@ class RegionGtfsIngestTest {
         feeds = listOf(RegionFeed("rail.zip", "rail"), RegionFeed("bus.zip", "bus")),
     )
 
-    private fun writeZip(path: Path, lat: Double) {
-        val files = mapOf(
+    @Test
+    fun `a feed's change times survive the id namespace`() {
+        val dir = Files.createTempDirectory("ingest")
+        try {
+            writeZip(dir.resolve("rail.zip"), lat = 10.0, "from_stop_id,to_stop_id,transfer_type,min_transfer_time\n2,2,2,300")
+            writeZip(dir.resolve("bus.zip"), lat = 20.0)
+
+            val model = RegionGtfsIngest.buildModel(spec, dir)
+
+            assertEquals(300, model.stopChangeSeconds[model.stopsForId("rail:2").single()])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun writeZip(path: Path, lat: Double, transfers: String? = null) {
+        val files = listOfNotNull(transfers?.let { "transfers.txt" to it }).toMap() + mapOf(
             "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\n1,One,$lat,1.0\n2,Two,${lat + 0.1},1.0",
             "routes.txt" to "route_id,route_type\nR,3",
             "trips.txt" to "route_id,service_id,trip_id\nR,A,t",

@@ -18,7 +18,8 @@ object RouterSnapshot {
 
     private const val MAGIC = 0x4B_52_56_52 // "KRVR"
     // v2: adds stopTimeFlags (pickup/drop-off restrictions per stop time).
-    const val FORMAT_VERSION = 2
+    // v3: adds stopChangeSeconds and trip continuations.
+    const val FORMAT_VERSION = 3
     private const val BUFFER_SIZE = 1 shl 20
 
     fun write(model: RouterModel, path: Path) {
@@ -78,6 +79,9 @@ object RouterSnapshot {
             out.writeInts(model.transferOffset)
             out.writeInts(model.transferTarget)
             out.writeInts(model.transferSeconds)
+            out.writeInts(model.stopChangeSeconds)
+            out.writeInt(model.continuations.size)
+            for (pair in model.continuations) out.writeLong(pair)
 
             out.writeInt(model.stopIdLookup.size)
             for ((id, stops) in model.stopIdLookup) {
@@ -153,6 +157,9 @@ object RouterSnapshot {
             val transferOffset = input.readInts(sizeLimit)
             val transferTarget = input.readInts(sizeLimit)
             val transferSeconds = input.readInts(sizeLimit)
+            val stopChangeSeconds = input.readInts(sizeLimit)
+            val continuationCount = input.readSize(sizeLimit)
+            val continuations = LongArray(continuationCount) { input.readLong() }
 
             val lookupSize = input.readSize(sizeLimit)
             val stopIdLookup = HashMap<String, IntArray>(lookupSize * 2)
@@ -190,6 +197,8 @@ object RouterSnapshot {
                 transferOffset = transferOffset,
                 transferTarget = transferTarget,
                 transferSeconds = transferSeconds,
+                stopChangeSeconds = stopChangeSeconds,
+                continuations = continuations,
                 stopIdLookup = stopIdLookup,
             )
         }

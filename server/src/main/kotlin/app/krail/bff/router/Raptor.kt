@@ -2,6 +2,7 @@ package app.krail.bff.router
 
 import java.time.LocalDate
 import java.util.BitSet
+import kotlin.math.ceil
 
 data class StopCall(val stop: Int, val arrSec: Int, val depSec: Int)
 
@@ -44,7 +45,11 @@ data class Journey(
  * Query time is an explicit (date, seconds-since-midnight) pair — the router
  * never reads a clock.
  */
-class RaptorRouter(private val model: RouterModel) {
+class RaptorRouter(
+    private val model: RouterModel,
+    /** Longest walk, straight line, to the first stop and from the last one. */
+    private val walkLimitMeters: Double = WALK_LIMIT_METERS,
+) {
 
     fun plan(
         fromId: String,
@@ -53,11 +58,12 @@ class RaptorRouter(private val model: RouterModel) {
         depSecSinceMidnight: Int,
         maxRounds: Int = DEFAULT_MAX_ROUNDS,
         dayOffsets: IntArray = WHOLE_DAYS,
+        bannedRoutes: BitSet? = null,
     ): List<Journey> {
         val sources = model.stopsForId(fromId)
         val targets = model.stopsForId(toId)
         if (sources.isEmpty() || targets.isEmpty()) return emptyList()
-        return planStops(sources, targets, date, depSecSinceMidnight, maxRounds, dayOffsets)
+        return planStops(sources, targets, date, depSecSinceMidnight, maxRounds, dayOffsets, bannedRoutes)
     }
 
     fun planStops(
@@ -68,9 +74,11 @@ class RaptorRouter(private val model: RouterModel) {
         maxRounds: Int = DEFAULT_MAX_ROUNDS,
         /** Starts of D, D-1 and D+1 in seconds after D starts; see [ServiceDay.offsets]. */
         dayOffsets: IntArray = WHOLE_DAYS,
+        /** Route indices not to ride, to find another way there. */
+        bannedRoutes: BitSet? = null,
     ): List<Journey> {
         require(maxRounds in 1..MAX_ROUNDS_LIMIT) { "maxRounds out of range" }
-        val s = State(model, date, maxRounds, dayOffsets)
+        val s = State(model, date, maxRounds, dayOffsets, bannedRoutes)
         s.run(sources, targets, depSec)
         return s.collectJourneys(targets, depSec)
     }
@@ -92,6 +100,7 @@ class RaptorRouter(private val model: RouterModel) {
         date: LocalDate,
         val maxRounds: Int,
         val offsets: IntArray,
+        val bannedRoutes: BitSet?,
     ) {
         val stopCount = m.stopCount
         val rounds = Array(maxRounds + 1) { Round(stopCount) }
@@ -111,6 +120,12 @@ class RaptorRouter(private val model: RouterModel) {
 
         val patternMinPos = IntArray(m.patternCount) { -1 }
         val touchedPatterns = IntVec(128)
+        val accessWalks = HashMap<Int, EndWalk>()
+        val egressWalks = HashMap<Int, EndWalk>()
+
+        /** When a rider who reached [stop] in round [prev] can board again. */
+        fun readyAt(prev: Round, stop: Int): Int =
+            prev.arr[stop] + if (prev.type[stop] == TYPE_RIDE) m.stopChangeSeconds[stop] else 0
 
         fun mark(stop: Int) {
             if (!isMarked[stop]) {
@@ -122,6 +137,7 @@ class RaptorRouter(private val model: RouterModel) {
         fun run(sources: IntArray, targets: IntArray, depSec: Int) {
             for (t in targets) isTarget[t] = true
 
+            findEndWalks(sources, targets)
             val r0 = rounds[0]
             for (s in sources) {
                 if (depSec < r0.arr[s]) {
@@ -133,12 +149,50 @@ class RaptorRouter(private val model: RouterModel) {
                 }
             }
             relaxTransfers(0, allowFromSource = true)
+            for ((stop, walk) in accessWalks) walkTo(rounds[0], walk.stop, stop, depSec, walk.seconds)
 
             for (k in 1..maxRounds) {
                 if (marked.size == 0) break
                 collectQueue()
                 scanPatterns(k)
                 relaxTransfers(k, allowFromSource = false)
+            }
+        }
+
+        private fun findEndWalks(sources: IntArray, targets: IntArray) {
+            val isSource = BooleanArray(stopCount).also { for (s in sources) it[s] = true }
+            for (u in 0 until stopCount) {
+                if (!isSource[u]) nearest(u, sources)?.let { accessWalks[u] = it }
+                if (!isTarget[u]) nearest(u, targets)?.let { egressWalks[u] = it }
+            }
+        }
+
+        /** The closest of [ends] to [stop] and the walk to it, if within the limit. */
+        private fun nearest(stop: Int, ends: IntArray): EndWalk? {
+            var best = -1
+            var bestMeters = walkLimitMeters
+            for (e in ends) {
+                // Cheap latitude reject before the trigonometry.
+                if (kotlin.math.abs(m.stopLats[e] - m.stopLats[stop]) * METERS_PER_DEGREE > walkLimitMeters) continue
+                val d = haversineMeters(m.stopLats[stop], m.stopLons[stop], m.stopLats[e], m.stopLons[e])
+                if (d <= bestMeters) {
+                    best = e
+                    bestMeters = d
+                }
+            }
+            return if (best < 0) null else EndWalk(best, walkSeconds(bestMeters))
+        }
+
+        private fun walkTo(cur: Round, from: Int, to: Int, startSec: Int, seconds: Int) {
+            val t = startSec + seconds
+            if (t < best[to] && t < targetBound) {
+                cur.arr[to] = t
+                best[to] = t
+                cur.type[to] = TYPE_WALK
+                cur.fromStop[to] = from
+                cur.walkSec[to] = seconds
+                if (isTarget[to]) targetBound = t
+                mark(to)
             }
         }
 
@@ -174,7 +228,7 @@ class RaptorRouter(private val model: RouterModel) {
                 val nStops = m.patternStopsOffset[p + 1] - stopsOff
                 val tripsStart = m.patternTripsOffset[p]
                 val tripsEnd = m.patternTripsOffset[p + 1]
-                if (tripsStart == tripsEnd) continue
+                if (tripsStart == tripsEnd || bannedRoutes?.get(m.patternRoute[p]) == true) continue
                 val base = m.patternTimesBase[p]
 
                 var curTrip = -1
@@ -220,13 +274,36 @@ class RaptorRouter(private val model: RouterModel) {
                         INF
                     }
                     if (tau <= curDepAbs) {
+                        val ready = readyAt(prev, s)
                         val fifo = m.patternFifo[stopsOff + pos]
                         var bestDep = curDepAbs
                         for (day in 0 until 3) {
-                            val t = earliestTrip(base, nStops, tripsStart, tripsEnd, pos, tau - offsets[day], dayServices[day], fifo)
+                            val t = earliestTrip(base, nStops, tripsStart, tripsEnd, pos, ready - offsets[day], dayServices[day], fifo)
                             if (t >= 0) {
                                 val dep = m.departures[base + (t - tripsStart) * nStops + pos] + offsets[day]
                                 if (dep < bestDep) {
+                                    bestDep = dep
+                                    curTrip = t
+                                    curDayFlag = day
+                                    curBoardPos = pos
+                                }
+                            }
+                        }
+                        if (prev.type[s] == TYPE_RIDE) {
+                            // Staying aboard, or a guaranteed connection: no
+                            // change time, same service day as the first trip.
+                            val from = prev.trip[s]
+                            val day = prev.dayFlag[s].toInt()
+                            var i = m.continuations.binarySearch(from.toLong() shl 32)
+                            if (i < 0) i = -i - 1
+                            while (i < m.continuations.size && (m.continuations[i] ushr 32).toInt() == from) {
+                                val t = (m.continuations[i++] and 0xffffffffL).toInt()
+                                if (t !in tripsStart until tripsEnd || !dayServices[day].get(m.tripServices[t])) continue
+                                val slot = base + (t - tripsStart) * nStops + pos
+                                val dep = m.departures[slot] + offsets[day]
+                                if (dep >= tau && dep < bestDep &&
+                                    m.stopTimeFlags[slot].toInt() and STOP_TIME_NO_PICKUP == 0
+                                ) {
                                     bestDep = dep
                                     curTrip = t
                                     curDayFlag = day
@@ -278,7 +355,7 @@ class RaptorRouter(private val model: RouterModel) {
                         val tau = prev.arr[m.patternStops[stopsOff + q]]
                         if (tau >= INF) continue
                         if (m.stopTimeFlags[tBase + q].toInt() and STOP_TIME_NO_PICKUP != 0) continue
-                        if (m.departures[tBase + q] + off >= tau) {
+                        if (m.departures[tBase + q] + off >= readyAt(prev, m.patternStops[stopsOff + q])) {
                             boardPos = q
                             break
                         }
@@ -375,6 +452,8 @@ class RaptorRouter(private val model: RouterModel) {
                         mark(u)
                     }
                 }
+                val walk = egressWalks[s] ?: continue
+                walkTo(cur, s, walk.stop, cur.arr[s], walk.seconds)
             }
         }
 
@@ -470,8 +549,21 @@ class RaptorRouter(private val model: RouterModel) {
         }
     }
 
+    private class EndWalk(val stop: Int, val seconds: Int)
+
     companion object {
         const val DEFAULT_MAX_ROUNDS = 5
+        /** See docs/reference/NYC_ROUTER_NOTES.md for how this was chosen. */
+        const val WALK_LIMIT_METERS = 900.0
+        private const val WALK_SPEED_MPS = 1.33
+        private const val WALK_BUFFER_SECONDS = 60
+        private const val METERS_PER_DEGREE = 111_000.0
+
+        /** Straight-line distance understates a longer walk; 350 m is taken as it is. */
+        private fun walkSeconds(meters: Double): Int {
+            val detour = if (meters > 350.0) 1.25 else 1.0
+            return ceil(meters * detour / WALK_SPEED_MPS).toInt() + WALK_BUFFER_SECONDS
+        }
         private const val MAX_ROUNDS_LIMIT = 8
         private const val INF = Int.MAX_VALUE / 2
         private const val DAY = 86_400

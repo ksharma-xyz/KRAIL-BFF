@@ -35,7 +35,7 @@ object GtfsParser {
         stops.forEachIndexed { idx, s ->
             s.parentStation?.let { stationChildren.getOrPut(it) { ArrayList() }.add(idx) }
         }
-        val transfers = parseTransfers(source, stopIndexById, stationChildren)
+        val transfers = parseTransfers(source, stopIndexById, stationChildren, tripIndexById)
         return GtfsFeed(
             namespace = source.namespace,
             stops = stops,
@@ -45,7 +45,9 @@ object GtfsParser {
             serviceIds = serviceIds,
             services = services,
             stopTimes = stopTimes,
-            transfers = transfers,
+            transfers = transfers.walks,
+            changeSeconds = transfers.changeSeconds,
+            continuations = transfers.continuations,
         )
     }
 
@@ -452,37 +454,60 @@ object GtfsParser {
     private fun gtfsTime(sec: Int): String =
         "%02d:%02d:%02d".format(sec / 3600, sec % 3600 / 60, sec % 60)
 
+    private class Transfers(
+        val walks: List<GtfsTransfer>,
+        val changeSeconds: Map<Int, Int>,
+        val continuations: List<GtfsContinuation>,
+    )
+
     private fun parseTransfers(
         source: GtfsSource,
         stopIndexById: Map<String, Int>,
         stationChildren: Map<String, MutableList<Int>>,
-    ): List<GtfsTransfer> {
+        tripIndexById: Map<String, Int>,
+    ): Transfers {
         val transfers = ArrayList<GtfsTransfer>()
+        val changeSeconds = HashMap<Int, Int>()
+        val continuations = ArrayList<GtfsContinuation>()
         open(source, "transfers.txt")?.use { csv ->
-            if (!csv.readRow()) return transfers
+            if (!csv.readRow()) return@use
             val h = csv.headerMap()
-            val cFrom = h["from_stop_id"] ?: return transfers
-            val cTo = h["to_stop_id"] ?: return transfers
+            val cFrom = h["from_stop_id"] ?: return@use
+            val cTo = h["to_stop_id"] ?: return@use
             val cType = h["transfer_type"] ?: -1
             val cTime = h["min_transfer_time"] ?: -1
             val cFromTrip = h["from_trip_id"] ?: -1
             val cToTrip = h["to_trip_id"] ?: -1
             while (csv.readRow()) {
-                // Types 3 (not possible) and 4/5 (in-seat continuations) are not
-                // footpaths. VIC folder 2's transfers.txt is entirely type 4.
-                if (csv.int(cType, 0) > 2) continue
-                // Trip-qualified rows are continuations, not stop transfers.
-                if (!csv.isBlank(cFromTrip) || !csv.isBlank(cToTrip)) continue
+                val type = csv.int(cType, 0)
+                // Trip-qualified rows are not footpaths. Timed (1) and in-seat
+                // (4) pairs mean the second trip waits for, or is, the first.
+                val hasFromTrip = cFromTrip >= 0 && !csv.isBlank(cFromTrip)
+                val hasToTrip = cToTrip >= 0 && !csv.isBlank(cToTrip)
+                if (hasFromTrip || hasToTrip) {
+                    if ((type == 1 || type == 4) && hasFromTrip && hasToTrip) {
+                        val from = tripIndexById[csv.string(cFromTrip)]
+                        val to = tripIndexById[csv.string(cToTrip)]
+                        if (from != null && to != null) continuations.add(GtfsContinuation(from, to))
+                    }
+                    continue
+                }
+                // Types 3 (not possible) and 4/5 without trips are not footpaths.
+                if (type > 2) continue
                 if (csv.isBlank(cFrom) || csv.isBlank(cTo)) continue
                 val seconds = csv.int(cTime, DEFAULT_TRANSFER_SECONDS)
-                val fromStops = resolveTransferEndpoint(csv.string(cFrom), stopIndexById, stationChildren)
-                val toStops = resolveTransferEndpoint(csv.string(cTo), stopIndexById, stationChildren)
-                for (f in fromStops) for (t in toStops) {
-                    if (f != t) transfers.add(GtfsTransfer(f, t, seconds))
+                val fromId = csv.string(cFrom)
+                val toId = csv.string(cTo)
+                val fromStops = resolveTransferEndpoint(fromId, stopIndexById, stationChildren)
+                val toStops = resolveTransferEndpoint(toId, stopIndexById, stationChildren)
+                for (f in fromStops) {
+                    // A row from a stop or station to itself is its change time.
+                    if (fromId == toId) changeSeconds[f] = seconds
+                    for (t in toStops) if (f != t) transfers.add(GtfsTransfer(f, t, seconds))
                 }
             }
         }
-        return transfers
+        return Transfers(transfers, changeSeconds, continuations)
     }
 
     private fun resolveTransferEndpoint(

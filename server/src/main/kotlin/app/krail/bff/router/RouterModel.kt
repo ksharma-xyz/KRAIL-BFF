@@ -63,6 +63,10 @@ class RouterModel(
     val transferOffset: IntArray, // size S+1
     val transferTarget: IntArray,
     val transferSeconds: IntArray,
+    /** Seconds needed between alighting and boarding again at the same stop. */
+    val stopChangeSeconds: IntArray,
+    /** Sorted `fromTrip shl 32 or toTrip` pairs that need no change time. */
+    val continuations: LongArray,
     /** Raw stop id or station id → routable stop indices. */
     val stopIdLookup: Map<String, IntArray>,
 ) {
