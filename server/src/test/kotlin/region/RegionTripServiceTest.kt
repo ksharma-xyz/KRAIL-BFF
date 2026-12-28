@@ -3,6 +3,7 @@ package app.krail.bff.region
 import app.krail.bff.router.GtfsParser
 import app.krail.bff.router.RouterModelBuilder
 import app.krail.bff.router.StringGtfsSource
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -54,6 +55,13 @@ class RegionTripServiceTest {
         )
 
         val service = RegionTripService(model, RegionRegistry.akl)
+    }
+
+    @Test
+    fun `meta exposes the model's date window`() {
+        val service = RegionTripService(model, ZoneId.of("UTC"), "X")
+        assertEquals(20260301, service.meta.calendarStart)
+        assertEquals(20260331, service.meta.calendarEnd)
     }
 
     @Test

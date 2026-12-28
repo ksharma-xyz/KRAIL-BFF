@@ -4,6 +4,7 @@ import app.krail.bff.mapper.RegionJourneyListMapper
 import app.krail.bff.proto.JourneyList
 import app.krail.bff.router.RaptorRouter
 import app.krail.bff.router.RouterModel
+import app.krail.bff.router.RouterModelMeta
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -31,6 +32,12 @@ class RegionTripService(
         spec: RegionSpec,
         clock: () -> Instant = Instant::now,
     ) : this(model, spec.zone, spec.idPrefix, clock)
+
+    /**
+     * Snapshot metadata. [RouterModelMeta.calendarStart]..[RouterModelMeta.calendarEnd]
+     * (yyyymmdd) is the date window the loaded model has timetables for.
+     */
+    val meta: RouterModelMeta get() = model.meta
 
     private val router = RaptorRouter(model)
     private val prefix = idPrefix
