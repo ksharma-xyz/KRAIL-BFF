@@ -256,11 +256,8 @@ makes GC visible.
 
 ## 11. Known gaps
 
-- **DST**: times are seconds-since-midnight; instants derive by elapsed
-  seconds from local midnight, drifting 1 h across the October changeover
-  for journeys spanning 2–3 am. Fix: GTFS "noon minus 12h" anchoring in the
-  mapper. Applies equally to the DST-observing world regions (BOS/BER/PRG
-  around their own changeovers) — documented, not yet fixed.
+- ~~DST drift~~ **Closed**: query times, instants and the D-1/D+1 offsets are
+  anchored on GTFS "noon minus 12h" (`router/ServiceDay.kt`).
 - ~~pickup_type / drop_off_type unread~~ **Closed**: parsed and enforced
   since snapshot FORMAT_VERSION 2 (§3). Folder 5 (Regional Coach) is now
   unblocked on this axis, though still unscoped.

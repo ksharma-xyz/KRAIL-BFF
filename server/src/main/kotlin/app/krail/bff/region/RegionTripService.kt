@@ -5,10 +5,12 @@ import app.krail.bff.proto.JourneyList
 import app.krail.bff.router.RaptorRouter
 import app.krail.bff.router.RouterModel
 import app.krail.bff.router.RouterModelMeta
+import app.krail.bff.router.ServiceDay
 import app.krail.bff.router.toGtfsDate
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -102,9 +104,14 @@ class RegionTripService(
         val now = clock()
         val nowLocal = now.atZone(zone)
         val queryDate = date ?: nowLocal.toLocalDate()
-        val depSec = time?.let { it.take(2).toInt() * 3600 + it.drop(2).toInt() * 60 }
-            ?: nowLocal.toLocalTime().toSecondOfDay()
-        val journeys = router.plan(originId, destinationId, queryDate, depSec)
+        val wallTime = time?.let { LocalTime.of(it.take(2).toInt(), it.drop(2).toInt()) }
+            ?: nowLocal.toLocalTime()
+        val departure = queryDate.atTime(wallTime).atZone(zone).toInstant()
+        val depSec = (departure.epochSecond - ServiceDay.start(queryDate, zone).epochSecond).toInt()
+        val journeys = router.plan(
+            originId, destinationId, queryDate, depSec,
+            dayOffsets = ServiceDay.offsets(queryDate, zone),
+        )
             .sortedBy { it.arrSec } // fastest arrival first — card order for the client
         return mapper.toProto(model, journeys, queryDate, now)
     }

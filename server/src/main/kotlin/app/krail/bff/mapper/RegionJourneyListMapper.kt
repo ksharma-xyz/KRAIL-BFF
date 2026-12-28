@@ -11,6 +11,7 @@ import app.krail.bff.proto.WalkingLeg
 import app.krail.bff.router.Journey
 import app.krail.bff.router.JourneyLeg
 import app.krail.bff.router.RouterModel
+import app.krail.bff.router.ServiceDay
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -24,11 +25,9 @@ import java.time.format.DateTimeFormatter
  * public stop-id prefix (e.g. Melbourne + "VIC", Brisbane + "QLD"); everything
  * else is region-agnostic like the router core.
  *
- * Times: the router works in seconds since midnight of the query date in
- * [zone]. Instants are derived via elapsed seconds from local midnight, which
- * drifts one hour across a DST changeover mid-journey — known gap for
- * DST-observing regions, see docs/reference/VIC_ROUTER_DESIGN.md §11
- * (Queensland has no DST, so the QLD instance is unaffected).
+ * Times: the router works in seconds since the query date's GTFS service day
+ * start in [zone] ([ServiceDay]), so instants stay right on the days the
+ * clocks change.
  *
  * `now` is a parameter (for the "in X mins" card text) — callers inject the
  * clock, this mapper never reads one.
@@ -49,8 +48,8 @@ class RegionJourneyListMapper(
         // Walk-only journeys have no boarding to hang a card on; skip them.
         if (transitLegs.isEmpty()) return null
 
-        val base = date.atStartOfDay(zone)
-        fun instantOf(sec: Int): Instant = base.plusSeconds(sec.toLong()).toInstant()
+        val base = ServiceDay.start(date, zone)
+        fun instantOf(sec: Int): Instant = base.plusSeconds(sec.toLong())
 
         val originInstant = instantOf(transitLegs.first().boardDepSec)
         val arrivalInstant = instantOf(transitLegs.last().alightArrSec)
