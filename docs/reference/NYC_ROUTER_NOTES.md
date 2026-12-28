@@ -36,8 +36,9 @@ When only some feeds reach the date, the answer comes with
 `RegionTripService.missingModes(date)`: New York's bus zips end months before
 its subway, and a rail answer must say buses were not considered. The
 `JourneyList` proto has no field for it, so a client that ignores the header
-would not show it. A rebuild after a feed expires loses those trips and
-`SnapshotCheck` keeps the old snapshot until someone deletes it.
+would not show it. A rebuild after a feed's calendar ends is accepted and
+prints a `WARNING` naming the feed; trips lost while a feed's calendar still
+runs keep the old snapshot and fail the build.
 
 Prefer 30 days: with a weekly rebuild it survives two or three failed runs.
 

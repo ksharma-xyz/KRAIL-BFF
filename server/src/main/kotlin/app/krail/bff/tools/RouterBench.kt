@@ -68,6 +68,8 @@ fun main(args: Array<String>) {
         check(problems.isEmpty()) { "kept the previous snapshot $snapshotPath: ${problems.joinToString("; ")}" }
     }
 
+    SnapshotCheck.warnings(model!!).forEach { println("WARNING: $it") }
+
     val writeStart = System.nanoTime()
     RouterSnapshot.write(model, snapshotPath)
     val writeMs = (System.nanoTime() - writeStart) / 1_000_000

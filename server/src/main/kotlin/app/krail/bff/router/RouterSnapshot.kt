@@ -20,7 +20,8 @@ object RouterSnapshot {
     // v2: adds stopTimeFlags (pickup/drop-off restrictions per stop time).
     // v3: adds stopChangeSeconds and trip continuations.
     // v4: adds per-feed coverage to the header.
-    const val FORMAT_VERSION = 4
+    // v5: each feed's name and daily trips, for SnapshotCheck.
+    const val FORMAT_VERSION = 5
     private const val BUFFER_SIZE = 1 shl 20
 
     fun write(model: RouterModel, path: Path) {
@@ -34,8 +35,10 @@ object RouterSnapshot {
             out.writeLong(model.meta.builtAtEpochSec)
             out.writeInt(model.meta.feeds.size)
             for (feed in model.meta.feeds) {
+                out.writeUTF(feed.name)
                 out.writeInt(feed.start)
                 out.writeInt(feed.end)
+                out.writeInt(feed.dailyTrips)
                 out.writeInts(feed.routeTypes)
             }
 
@@ -113,7 +116,9 @@ object RouterSnapshot {
                 calendarEnd = input.readInt(),
                 builtAtEpochSec = input.readLong(),
                 feeds = List(input.readSize(sizeLimit)) {
-                    FeedCoverage(input.readInt(), input.readInt(), input.readInts(sizeLimit))
+                    FeedCoverage(
+                        input.readUTF(), input.readInt(), input.readInt(), input.readInt(), input.readInts(sizeLimit),
+                    )
                 },
             )
 

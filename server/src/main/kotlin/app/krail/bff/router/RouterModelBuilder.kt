@@ -1,5 +1,6 @@
 package app.krail.bff.router
 
+import java.time.LocalDate
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -27,6 +28,8 @@ class TransferConfig(
  * primitive arrays.
  */
 object RouterModelBuilder {
+
+    private const val COMPARISON_DAYS = 14L
 
     private val logger = org.slf4j.LoggerFactory.getLogger(RouterModelBuilder::class.java)
 
@@ -261,7 +264,7 @@ object RouterModelBuilder {
         }
         val continuations = pairs.toLongArray().also { it.sort() }
 
-        val coverage = feedCoverage(feeds)
+        val coverage = feedCoverage(feeds, window)
         val calStart = maxOf(window?.from?.toGtfsDate() ?: Int.MIN_VALUE, coverage.minOfOrNull { it.start } ?: Int.MAX_VALUE)
         val calEnd = minOf(window?.to?.toGtfsDate() ?: Int.MAX_VALUE, coverage.maxOfOrNull { it.end } ?: Int.MIN_VALUE)
 
@@ -306,14 +309,31 @@ object RouterModelBuilder {
      * days (New York's buses months before its subway), so a date may have
      * some modes and not others; callers must say which are missing.
      */
-    private fun feedCoverage(feeds: List<GtfsFeed>): List<FeedCoverage> = feeds.map { feed ->
+    private fun feedCoverage(feeds: List<GtfsFeed>, window: DateWindow?): List<FeedCoverage> = feeds.map { feed ->
         var first = Int.MAX_VALUE
         var last = Int.MIN_VALUE
         for (svc in feed.services) {
             first = minOf(first, svc.startDate, svc.addedDates.firstOrNull() ?: Int.MAX_VALUE)
             last = maxOf(last, svc.endDate, svc.addedDates.lastOrNull() ?: Int.MIN_VALUE)
         }
-        FeedCoverage(first, last, feed.routes.map { it.type }.distinct().toIntArray())
+        val types = feed.routes.map { it.type }.distinct().toIntArray()
+        FeedCoverage(feed.namespace, first, last, busiestDayTrips(feed, window?.from, first), types)
+    }
+
+    /**
+     * Trips on the busiest of the first days of the build. A total over the
+     * whole model counts each dated copy of a timetable, so it swings by half
+     * from one week's build to the next; a day's service does not.
+     */
+    private fun busiestDayTrips(feed: GtfsFeed, windowStart: LocalDate?, firstDate: Int): Int {
+        if (firstDate == Int.MAX_VALUE) return 0
+        val from = windowStart ?: LocalDate.of(firstDate / 10000, firstDate / 100 % 100, firstDate % 100)
+        val perService = IntArray(feed.services.size)
+        for (trip in feed.trips) perService[trip.serviceIdx]++
+        return (0L until COMPARISON_DAYS).maxOf { day ->
+            val date = from.plusDays(day)
+            feed.services.indices.sumOf { if (feed.services[it].activeOn(date)) perService[it] else 0 }
+        }
     }
 
     // Groups one feed's stop_times into per-trip sequences, repairs times,
