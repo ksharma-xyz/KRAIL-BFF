@@ -30,6 +30,8 @@ object RouterModelBuilder {
         sourceLabel: String,
         builtAtEpochSec: Long = 0L,
         config: TransferConfig = TransferConfig(),
+        /** The window the [feeds] were parsed with, if any; narrows the covered dates. */
+        window: DateWindow? = null,
     ): RouterModel {
         // -- Stops: merge across feeds on (raw id, proximity) ----------------
         val stopIds = ArrayList<String>()
@@ -233,17 +235,7 @@ object RouterModelBuilder {
         val stopIdLookup = HashMap<String, IntArray>(lookup.size * 2)
         for ((id, vec) in lookup) stopIdLookup[id] = vec.toArray().distinct().toIntArray()
 
-        // -- Calendar span for meta ------------------------------------------
-        var calStart = Int.MAX_VALUE
-        var calEnd = Int.MIN_VALUE
-        for (svc in services) {
-            if (svc.startDate != Int.MAX_VALUE) calStart = minOf(calStart, svc.startDate)
-            if (svc.endDate != Int.MIN_VALUE) calEnd = max(calEnd, svc.endDate)
-            if (svc.addedDates.isNotEmpty()) {
-                calStart = minOf(calStart, svc.addedDates.first())
-                calEnd = max(calEnd, svc.addedDates.last())
-            }
-        }
+        val (calStart, calEnd) = coveredDates(feeds, window)
 
         @Suppress("UNCHECKED_CAST")
         return RouterModel(
@@ -277,6 +269,29 @@ object RouterModelBuilder {
             transferSeconds = transferSeconds,
             stopIdLookup = stopIdLookup,
         )
+    }
+
+    /**
+     * The yyyymmdd dates every feed has a timetable for: the overlap of the
+     * feeds' calendar spans, narrowed to [window]. Feeds of one region can end
+     * on different days (New York's buses months before its subway), and a
+     * date only some of them cover would silently lose whole modes. Start is
+     * after end when nothing is covered.
+     */
+    private fun coveredDates(feeds: List<GtfsFeed>, window: DateWindow?): Pair<Int, Int> {
+        var start = window?.from?.toGtfsDate() ?: Int.MIN_VALUE
+        var end = window?.to?.toGtfsDate() ?: Int.MAX_VALUE
+        for (feed in feeds) {
+            var first = Int.MAX_VALUE
+            var last = Int.MIN_VALUE
+            for (svc in feed.services) {
+                first = minOf(first, svc.startDate, svc.addedDates.firstOrNull() ?: Int.MAX_VALUE)
+                last = maxOf(last, svc.endDate, svc.addedDates.lastOrNull() ?: Int.MIN_VALUE)
+            }
+            start = maxOf(start, first)
+            end = minOf(end, last)
+        }
+        return start to end
     }
 
     // Groups one feed's stop_times into per-trip sequences, repairs times,

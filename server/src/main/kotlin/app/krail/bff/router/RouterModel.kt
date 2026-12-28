@@ -91,7 +91,7 @@ class RouterModel(
 
 class RouterModelMeta(
     val sourceLabel: String,
-    /** yyyymmdd span covered by the dataset's calendars. */
+    /** yyyymmdd dates the model can answer: inside every feed's calendar and the build window. */
     val calendarStart: Int,
     val calendarEnd: Int,
     /** Set by the offline build tool; 0 when unknown. Core never reads a clock. */

@@ -91,6 +91,7 @@ tasks.named<JavaExec>("run") {
             "bos.routerSnapshot" to "BOS_ROUTER_SNAPSHOT",
             "ber.routerSnapshot" to "BER_ROUTER_SNAPSHOT",
             "prg.routerSnapshot" to "PRG_ROUTER_SNAPSHOT",
+            "nyc.routerSnapshot" to "NYC_ROUTER_SNAPSHOT",
         )
         propToEnv.forEach { (prop, envName) ->
             localProperties.getProperty(prop)?.takeIf { it.isNotBlank() }?.let { value ->
@@ -125,8 +126,9 @@ tasks.register<JavaExec>("buildStopsDataset") {
 // Args (Gradle properties):
 //   -PgtfsDir=<path>       vic: dir with <folder>/google_transit.zip
 //                          single-feed regions: the GTFS zip or the dir containing it
-//   [-Pregion=vic|qld|akl|wlg|bos|ber|prg] [-PsnapshotOut=path]
+//   [-Pregion=vic|qld|akl|wlg|bos|ber|prg|nyc] [-PsnapshotOut=path]
 //   [-Pfolders=2,3,4,11 (vic only)] [-PbenchDate=2026-08-25]
+//   [-PwindowStart=2027-01-11 -PwindowDays=14]
 tasks.register<JavaExec>("routerBench") {
     group = "data"
     description = "Build + benchmark a journey-planning model (any RegionRegistry region) from local GTFS data"
@@ -144,6 +146,8 @@ tasks.register<JavaExec>("routerBench") {
             project.findProperty("folders")?.toString() ?: "",
             project.findProperty("benchDate")?.toString() ?: "",
             project.findProperty("region")?.toString() ?: "",
+            project.findProperty("windowStart")?.toString() ?: "",
+            project.findProperty("windowDays")?.toString() ?: "",
         )
     }
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(jdkVersion)) })

@@ -5,6 +5,7 @@ import app.krail.bff.proto.JourneyList
 import app.krail.bff.router.RaptorRouter
 import app.krail.bff.router.RouterModel
 import app.krail.bff.router.RouterModelMeta
+import app.krail.bff.router.toGtfsDate
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -40,6 +41,17 @@ class RegionTripService(
     val meta: RouterModelMeta get() = model.meta
 
     private val router = RaptorRouter(model)
+
+    /** Today in the region's timezone, the date used when a caller gives none. */
+    fun today(): LocalDate = clock().atZone(zone).toLocalDate()
+
+    /**
+     * Whether the model has timetables for [date]. Outside them an empty plan
+     * means "unknown", so callers must say so instead of "no trips".
+     */
+    fun covers(date: LocalDate): Boolean =
+        date.toGtfsDate() in model.meta.calendarStart..model.meta.calendarEnd
+
     private val prefix = idPrefix
     private val mapper = RegionJourneyListMapper(zone, idPrefix)
 

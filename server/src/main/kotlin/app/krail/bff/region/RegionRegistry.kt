@@ -115,7 +115,25 @@ object RegionRegistry {
         ),
     )
 
-    val all: List<RegionSpec> = listOf(vic, qld, akl, wlg, bos, ber, prg)
+    // MTA publishes one zip per operator and borough. gtfs_supplemented is the
+    // subway feed with the coming week's service changes. The bus borough and
+    // bus company zips share one stop numbering, hence one namespace.
+    val nyc = RegionSpec(
+        code = "nyc",
+        displayName = "New York (MTA)",
+        zone = ZoneId.of("America/New_York"),
+        idPrefix = "NYC",
+        sourceLabel = "nyc-gtfs:mta",
+        feeds = listOf(RegionFeed("gtfs_supplemented.zip", "subway")) +
+            listOf("bx", "b", "m", "q", "si", "busco").map { RegionFeed("gtfs_$it.zip", "bus") } +
+            RegionFeed("gtfslirr.zip", "lirr") +
+            RegionFeed("gtfsmnr.zip", "mnr"),
+        canonicalPairs = listOf(
+            CanonicalPair("Times Sq-42 St -> Coney Island (subway)", "subway:127", "subway:D43"),
+        ),
+    )
+
+    val all: List<RegionSpec> = listOf(vic, qld, akl, wlg, bos, ber, prg, nyc)
 
     val singleFeed: List<RegionSpec> = all.filter { it.singleFeed }
 

@@ -18,11 +18,12 @@ object GtfsParser {
      */
     private const val MAX_TRIPS_PER_FREQUENCY_ROW = 5040
 
-    fun parseFeed(source: GtfsSource): GtfsFeed {
+    /** [window] drops trips that never run inside it, before their stop_times are read. */
+    fun parseFeed(source: GtfsSource, window: DateWindow? = null): GtfsFeed {
         val (stops, stations, stopIndexById) = parseStops(source)
         val (routes, routeIndexById) = parseRoutes(source)
         val (serviceIds, services, serviceIndexById) = parseCalendars(source)
-        var (trips, tripIndexById) = parseTrips(source, routeIndexById, serviceIndexById)
+        var (trips, tripIndexById) = parseTrips(source, routeIndexById, serviceIndexById, services, window)
         var stopTimes = parseStopTimes(source, tripIndexById, stopIndexById)
         val frequencies = parseFrequencies(source, tripIndexById)
         if (frequencies.isNotEmpty()) {
@@ -217,7 +218,10 @@ object GtfsParser {
         source: GtfsSource,
         routeIndexById: Map<String, Int>,
         serviceIndexById: Map<String, Int>,
+        services: List<ServiceCalendar>,
+        window: DateWindow?,
     ): Pair<List<GtfsTrip>, Map<String, Int>> {
+        val used = window?.let { w -> BooleanArray(services.size) { w.uses(services[it]) } }
         val trips = ArrayList<GtfsTrip>()
         val indexById = HashMap<String, Int>()
         require(source, "trips.txt").use { csv ->
@@ -231,6 +235,7 @@ object GtfsParser {
                 if (csv.isBlank(cTrip)) continue
                 val routeIdx = routeIndexById[csv.string(cRoute)] ?: continue
                 val serviceIdx = serviceIndexById[csv.string(cService)] ?: continue
+                if (used != null && !used[serviceIdx]) continue
                 val id = csv.string(cTrip)
                 if (indexById.containsKey(id)) continue
                 indexById[id] = trips.size

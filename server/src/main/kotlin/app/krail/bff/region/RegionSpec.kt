@@ -9,6 +9,12 @@ import java.time.ZoneId
 class CanonicalPair(val label: String, val fromId: String, val toId: String)
 
 /**
+ * One GTFS zip of a region. [idNamespace] prefixes its stop and station ids
+ * (`lirr:237`); feeds sharing a namespace share ids, so their common stops merge.
+ */
+class RegionFeed(val zipName: String, val idNamespace: String? = null)
+
+/**
  * Everything region-specific about a BFF-routed journey-planning region.
  * The router core is city-agnostic; a region contributes only ingest wiring,
  * a timezone, a public stop-id prefix and its endpoint code. Adding a
@@ -34,11 +40,13 @@ class RegionSpec(
      * bespoke ingest in `vic/`).
      */
     val feedZipName: String? = null,
+    /** Every zip [RegionGtfsIngest] reads; empty for VIC. */
+    val feeds: List<RegionFeed> = listOfNotNull(feedZipName?.let { RegionFeed(it) }),
     val canonicalPairs: List<CanonicalPair> = emptyList(),
 ) {
     val snapshotEnvVar: String get() = "${code.uppercase()}_ROUTER_SNAPSHOT"
     val snapshotConfigKey: String get() = "$code.routerSnapshot"
     val gtfsDirEnvVar: String get() = "${code.uppercase()}_GTFS_DIR"
     val snapshotFileName: String get() = "router-snapshot-$code.bin"
-    val singleFeed: Boolean get() = feedZipName != null
+    val singleFeed: Boolean get() = feeds.size == 1
 }
