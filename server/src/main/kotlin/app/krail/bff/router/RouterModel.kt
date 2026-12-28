@@ -106,7 +106,10 @@ class RouterModelMeta(
     val feeds: List<FeedCoverage>,
 )
 
-/** One feed's calendar span and the GTFS route types it carries. */
-class FeedCoverage(val start: Int, val end: Int, val routeTypes: IntArray) {
+/**
+ * One feed's calendar span, its trips on the busiest day at the start of the
+ * model's dates, and its GTFS route types.
+ */
+class FeedCoverage(val name: String, val start: Int, val end: Int, val dailyTrips: Int, val routeTypes: IntArray) {
     operator fun contains(date: Int): Boolean = date in start..end
 }
