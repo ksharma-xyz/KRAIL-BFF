@@ -93,9 +93,9 @@ server/
     router/           # City-agnostic RAPTOR journey planning (GTFS parse →
                       #   compact model → query → snapshot). VIC_ROUTER_DESIGN.md
     region/           # RegionRegistry: all BFF-routed planner regions (vic, qld,
-                      #   akl, wlg, bos, ber, prg) + single-feed ingest + trip
-                      #   service. WORLD_REGIONS_NOTES.md
-    vic/              # VIC (Melbourne) folder-bundle ingest — the one multi-feed region
+                      #   akl, wlg, bos, ber, prg, nyc) + zip ingest + trip
+                      #   service. WORLD_REGIONS_NOTES.md, NYC_ROUTER_NOTES.md
+    vic/              # VIC (Melbourne) folder-bundle ingest
     route/            # Ktor routing
 ```
 

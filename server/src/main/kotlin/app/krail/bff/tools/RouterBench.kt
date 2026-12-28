@@ -6,6 +6,7 @@ import app.krail.bff.router.DateWindow
 import app.krail.bff.router.RaptorRouter
 import app.krail.bff.router.RouterModel
 import app.krail.bff.router.RouterSnapshot
+import app.krail.bff.router.SnapshotCheck
 import app.krail.bff.vic.VicGtfsIngest
 import java.nio.file.Files
 import java.nio.file.Path
@@ -58,6 +59,14 @@ fun main(args: Array<String>) {
     }
     val buildMs = (System.nanoTime() - buildStart) / 1_000_000
     printStats(model!!, buildMs)
+
+    // A rebuild over an existing snapshot keeps the old one when the new one
+    // looks wrong. Delete the old file to accept a real change.
+    if (Files.exists(snapshotPath)) {
+        val previous = runCatching { RouterSnapshot.read(snapshotPath) }.getOrNull()
+        val problems = previous?.let { SnapshotCheck.problems(it, model!!) }.orEmpty()
+        check(problems.isEmpty()) { "kept the previous snapshot $snapshotPath: ${problems.joinToString("; ")}" }
+    }
 
     val writeStart = System.nanoTime()
     RouterSnapshot.write(model, snapshotPath)

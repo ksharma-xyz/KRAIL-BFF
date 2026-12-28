@@ -7,6 +7,8 @@
 > measured feed quirks. Everything in the VIC doc's §2–§6, §8–§9 and §12
 > applies to all five unchanged.
 >
+> New York, and the router's date window: [`NYC_ROUTER_NOTES.md`](NYC_ROUTER_NOTES.md).
+>
 > Status: **prototype-to-production seed**, same as VIC/QLD — on the serving
 > path, feature-gated off everywhere until the dataset pipeline ships.
 
