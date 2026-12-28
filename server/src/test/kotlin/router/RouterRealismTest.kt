@@ -66,6 +66,25 @@ class RouterRealismTest {
     }
 
     @Test
+    fun `a plan carries the walks the cards leave out of their times`() {
+        val service = RegionTripService(
+            RouterModelBuilder.build(listOf(feed()), sourceLabel = "change"),
+            ZoneId.of("UTC"),
+            "X",
+        )
+
+        val plan = service.plan(listOf("A"), listOf("W"), date, "0759")
+        val journey = plan.journeys.single()
+        val walk = journey.legs.last() as JourneyLeg.Walk
+        val ride = journey.legs.filterIsInstance<JourneyLeg.Transit>().last()
+
+        assertEquals(ride.alightArrSec + walk.durationSec, journey.arrSec)
+        assertEquals("X:W", service.stopId(walk.toStop))
+        assertEquals("two", service.lineName(ride.route))
+        assertEquals("2026-03-02T08:30:00Z", plan.instantOf(ride.alightArrSec).toString())
+    }
+
+    @Test
     fun `any of several origin and destination ids will do, and hits name their lines`() {
         val service = RegionTripService(
             RouterModelBuilder.build(listOf(feed()), sourceLabel = "change"),

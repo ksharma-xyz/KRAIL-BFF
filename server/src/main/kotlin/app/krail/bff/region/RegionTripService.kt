@@ -51,11 +51,26 @@ class RegionTripService(
     fun today(): LocalDate = clock().atZone(zone).toLocalDate()
 
     /**
-     * Whether the model has timetables for [date]. Outside them an empty plan
-     * means "unknown", so callers must say so instead of "no trips".
+     * Whether the model has any timetable for [date]. Outside them an empty
+     * plan means "unknown", so callers must say so instead of "no trips".
      */
-    fun covers(date: LocalDate): Boolean =
-        date.toGtfsDate() in model.meta.calendarStart..model.meta.calendarEnd
+    fun covers(date: LocalDate): Boolean {
+        val day = date.toGtfsDate()
+        return day in model.meta.calendarStart..model.meta.calendarEnd && model.meta.feeds.any { day in it }
+    }
+
+    /**
+     * Product classes of the feeds with no timetable for [date]. When not
+     * empty, a plan was made without those services and callers must say so:
+     * a train answer must not read as if buses had been considered.
+     */
+    fun missingModes(date: LocalDate): List<Int> {
+        val day = date.toGtfsDate()
+        return model.meta.feeds.filter { day !in it }
+            .flatMap { feed -> feed.routeTypes.map(RegionJourneyListMapper::productClass) }
+            .distinct()
+            .sorted()
+    }
 
     private val prefix = idPrefix
     private val mapper = RegionJourneyListMapper(zone, idPrefix)
@@ -111,10 +126,8 @@ class RegionTripService(
         planProto(listOf(originId), listOf(destinationId), date, time)
 
     /**
-     * Plans from any of [originIds] to any of [destinationIds], for a place
-     * that is several stops. Unknown ids are ignored. Journeys are ordered by
-     * arrival: the best for each number of changes, then other lines arriving
-     * within [ALTERNATIVE_WINDOW_SECONDS] of the fastest.
+     * [plan] as the client's JourneyList. See it for the arguments and the
+     * order of the journeys.
      */
     fun planProto(
         originIds: List<String>,
@@ -122,22 +135,54 @@ class RegionTripService(
         date: LocalDate?,
         time: String?,
     ): JourneyList {
-        val now = clock()
-        val nowLocal = now.atZone(zone)
+        val plan = plan(originIds, destinationIds, date, time)
+        return mapper.toProto(model, plan.journeys, plan.date, clock())
+    }
+
+    /**
+     * Plans from any of [originIds] to any of [destinationIds], for a place
+     * that is several stops. Unknown ids are ignored. Journeys are ordered by
+     * arrival: the best for each number of changes, then other lines arriving
+     * within [ALTERNATIVE_WINDOW_SECONDS] of the fastest.
+     *
+     * The router's own journeys, for callers that need walk durations:
+     * [Journey.depSec] and [Journey.arrSec] include the walks at both ends,
+     * which the JourneyList card times leave out.
+     */
+    fun plan(
+        originIds: List<String>,
+        destinationIds: List<String>,
+        date: LocalDate?,
+        time: String?,
+    ): RegionPlan {
+        val nowLocal = clock().atZone(zone)
         val queryDate = date ?: nowLocal.toLocalDate()
         val wallTime = time?.let { LocalTime.of(it.take(2).toInt(), it.drop(2).toInt()) }
             ?: nowLocal.toLocalTime()
-        val departure = queryDate.atTime(wallTime).atZone(zone).toInstant()
-        val depSec = (departure.epochSecond - ServiceDay.start(queryDate, zone).epochSecond).toInt()
+        val start = ServiceDay.start(queryDate, zone)
         val sources = stopsFor(originIds)
         val targets = stopsFor(destinationIds)
-        if (sources.isEmpty() || targets.isEmpty()) return mapper.toProto(model, emptyList(), queryDate, now)
+        if (sources.isEmpty() || targets.isEmpty()) return RegionPlan(queryDate, start, emptyList())
+        val depSec = (queryDate.atTime(wallTime).atZone(zone).toInstant().epochSecond - start.epochSecond).toInt()
         val offsets = ServiceDay.offsets(queryDate, zone)
-        fun plan(banned: BitSet?) =
+        fun search(banned: BitSet?) =
             router.planStops(sources, targets, queryDate, depSec, dayOffsets = offsets, bannedRoutes = banned)
-        val journeys = withAlternatives(plan(null), ::plan)
-        return mapper.toProto(model, journeys, queryDate, now)
+        // A walk-only journey has no boarding to show.
+        val journeys = withAlternatives(search(null), ::search)
+            .filter { journey -> journey.legs.any { it is JourneyLeg.Transit } }
+        return RegionPlan(queryDate, start, journeys)
     }
+
+    /** Names for the stop and route indices in a [plan]'s legs. */
+    fun stopId(stop: Int): String = "$prefix:${model.stopIds[stop]}"
+
+    fun stopName(stop: Int): String = model.stopNames[stop]
+
+    fun lineName(route: Int): String =
+        model.routeShortNames[route].ifBlank { model.routeLongNames[route] }
+
+    /** KRAIL product class of a route (1 train, 2 metro, 5 bus, ...). */
+    fun modeOf(route: Int): Int = RegionJourneyListMapper.productClass(model.routeTypes[route])
 
     /** Asks again without the fastest journey's lines, to surface the next way there. */
     private fun withAlternatives(found: List<Journey>, plan: (BitSet) -> List<Journey>): List<Journey> {
@@ -157,9 +202,6 @@ class RegionTripService(
             .map { model.patternRoute[model.adjPattern[it]] }
             .distinct()
 
-    private fun lineName(route: Int): String =
-        model.routeShortNames[route].ifBlank { model.routeLongNames[route] }
-
     companion object {
         /** Longest walk, straight line, to the first stop and from the last. */
         const val WALK_LIMIT_METERS: Double = RaptorRouter.WALK_LIMIT_METERS
@@ -172,6 +214,14 @@ class RegionTripService(
                 .replace(COMBINING_MARKS, "")
                 .lowercase()
     }
+}
+
+/**
+ * Journeys for one query. Their times are seconds after [start], the start of
+ * the service day on [date]; use [instantOf].
+ */
+class RegionPlan(val date: LocalDate, val start: Instant, val journeys: List<Journey>) {
+    fun instantOf(sec: Int): Instant = start.plusSeconds(sec.toLong())
 }
 
 data class RegionStopHit(

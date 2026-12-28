@@ -1,6 +1,8 @@
 package app.krail.bff.router
 
+import app.krail.bff.region.RegionTripService
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,27 +30,30 @@ class DateWindowTest {
     }
 
     @Test
-    fun `covered dates are those every feed has`() {
-        fun feed(namespace: String, start: String, end: String) = GtfsParser.parseFeed(
+    fun `past the end of one feed the others still answer and name what is missing`() {
+        fun feed(namespace: String, routeType: Int, end: String) = GtfsParser.parseFeed(
             StringGtfsSource(
                 namespace,
                 mapOf(
                     "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\nS,S,1.0,1.0",
-                    "routes.txt" to "route_id,route_type\nR,3",
+                    "routes.txt" to "route_id,route_type\nR,$routeType",
                     "trips.txt" to "route_id,service_id,trip_id\nR,A,t",
                     "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n",
                     "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday," +
-                        "start_date,end_date\nA,1,1,1,1,1,1,1,$start,$end",
+                        "start_date,end_date\nA,1,1,1,1,1,1,1,20260101,$end",
                 ),
             ),
         )
-
         val model = RouterModelBuilder.build(
-            listOf(feed("rail", "20260101", "20260531"), feed("bus", "20260201", "20260228")),
+            listOf(feed("subway", 1, "20260531"), feed("bus", 3, "20260102")),
             sourceLabel = "two",
         )
+        val service = RegionTripService(model, ZoneId.of("UTC"), "X")
 
-        assertEquals(20260201, model.meta.calendarStart)
-        assertEquals(20260228, model.meta.calendarEnd)
+        assertEquals(20260531, model.meta.calendarEnd)
+        assertEquals(emptyList(), service.missingModes(LocalDate.of(2026, 1, 2)))
+        assertTrue(service.covers(LocalDate.of(2026, 1, 3)))
+        assertEquals(listOf(5), service.missingModes(LocalDate.of(2026, 1, 3)))
+        assertFalse(service.covers(LocalDate.of(2026, 6, 1)))
     }
 }

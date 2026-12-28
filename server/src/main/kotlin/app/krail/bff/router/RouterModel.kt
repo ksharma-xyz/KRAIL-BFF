@@ -95,9 +95,18 @@ class RouterModel(
 
 class RouterModelMeta(
     val sourceLabel: String,
-    /** yyyymmdd dates the model can answer: inside every feed's calendar and the build window. */
+    /**
+     * yyyymmdd dates the model can answer: inside the build window and at
+     * least one feed's calendar. [feeds] says which of them a date has.
+     */
     val calendarStart: Int,
     val calendarEnd: Int,
     /** Set by the offline build tool; 0 when unknown. Core never reads a clock. */
     val builtAtEpochSec: Long,
+    val feeds: List<FeedCoverage>,
 )
+
+/** One feed's calendar span and the GTFS route types it carries. */
+class FeedCoverage(val start: Int, val end: Int, val routeTypes: IntArray) {
+    operator fun contains(date: Int): Boolean = date in start..end
+}
