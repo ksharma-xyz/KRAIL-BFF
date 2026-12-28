@@ -1,9 +1,10 @@
 [versions]
 jdk = "17"
-kotlin = "2.3.20"
-ktor = "3.4.1"
-logback = "1.5.32"
+kotlin = "2.4.21"
+ktor = "3.6.3"
+logback = "1.5.38"
 logstashEncoder = "9.0"
+jackson3 = "3.1.10"
 koin = "4.2.0"
 wire = "6.4.5"
 krail-api-proto = "0.4.2"
@@ -37,6 +38,7 @@ ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 # Logging
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 logstash-logback-encoder = { module = "net.logstash.logback:logstash-logback-encoder", version.ref = "logstashEncoder" }
+jackson3-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson3" }
 
 # Health
 

@@ -1,5 +1,15 @@
 import java.util.Properties
 
+// Build-only: keeps libraries pulled in by the Wire plugin current.
+buildscript {
+    dependencies {
+        constraints {
+            classpath("com.google.guava:guava:33.8.0-jre")
+            classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.ktor)
@@ -176,7 +186,7 @@ wire {
 }
 
 // Netty native transport versions; align with Ktor's Netty (4.2.x)
-val nettyVersion = "4.2.12.Final"
+val nettyVersion = "4.2.22.Final"
 
 dependencies {
 
@@ -192,6 +202,8 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(libs.ktor.server.config.yaml)
     implementation(libs.logstash.logback.encoder)
+    // The newest encoder release still asks for Jackson 3.0.x; lift it to a maintained line.
+    implementation(platform(libs.jackson3.bom))
 
     // Enable Netty native transports when available (Linux/macOS)
     runtimeOnly("io.netty:netty-transport-native-epoll:$nettyVersion:linux-x86_64")
