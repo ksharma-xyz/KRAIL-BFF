@@ -25,7 +25,7 @@ object SnapshotCheck {
             add("trips went from ${previous.tripCount} to ${next.tripCount}")
         }
         if (next.meta.calendarStart > next.meta.calendarEnd) {
-            add("no date is covered by every feed")
+            add("no date is covered")
         } else if (next.meta.calendarEnd < previous.meta.calendarEnd) {
             add("coverage ends ${next.meta.calendarEnd}, before the previous ${previous.meta.calendarEnd}")
         }

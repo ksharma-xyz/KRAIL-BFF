@@ -261,11 +261,13 @@ object RouterModelBuilder {
         }
         val continuations = pairs.toLongArray().also { it.sort() }
 
-        val (calStart, calEnd) = coveredDates(feeds, window)
+        val coverage = feedCoverage(feeds)
+        val calStart = maxOf(window?.from?.toGtfsDate() ?: Int.MIN_VALUE, coverage.minOfOrNull { it.start } ?: Int.MAX_VALUE)
+        val calEnd = minOf(window?.to?.toGtfsDate() ?: Int.MAX_VALUE, coverage.maxOfOrNull { it.end } ?: Int.MIN_VALUE)
 
         @Suppress("UNCHECKED_CAST")
         return RouterModel(
-            meta = RouterModelMeta(sourceLabel, calStart, calEnd, builtAtEpochSec),
+            meta = RouterModelMeta(sourceLabel, calStart, calEnd, builtAtEpochSec, coverage),
             stopIds = stopIds.toTypedArray(),
             stopNames = stopNames.toTypedArray(),
             stopLats = stopLats.toArray(),
@@ -300,26 +302,18 @@ object RouterModelBuilder {
     }
 
     /**
-     * The yyyymmdd dates every feed has a timetable for: the overlap of the
-     * feeds' calendar spans, narrowed to [window]. Feeds of one region can end
-     * on different days (New York's buses months before its subway), and a
-     * date only some of them cover would silently lose whole modes. Start is
-     * after end when nothing is covered.
+     * Each feed's calendar span. Feeds of one region can end on different
+     * days (New York's buses months before its subway), so a date may have
+     * some modes and not others; callers must say which are missing.
      */
-    private fun coveredDates(feeds: List<GtfsFeed>, window: DateWindow?): Pair<Int, Int> {
-        var start = window?.from?.toGtfsDate() ?: Int.MIN_VALUE
-        var end = window?.to?.toGtfsDate() ?: Int.MAX_VALUE
-        for (feed in feeds) {
-            var first = Int.MAX_VALUE
-            var last = Int.MIN_VALUE
-            for (svc in feed.services) {
-                first = minOf(first, svc.startDate, svc.addedDates.firstOrNull() ?: Int.MAX_VALUE)
-                last = maxOf(last, svc.endDate, svc.addedDates.lastOrNull() ?: Int.MIN_VALUE)
-            }
-            start = maxOf(start, first)
-            end = minOf(end, last)
+    private fun feedCoverage(feeds: List<GtfsFeed>): List<FeedCoverage> = feeds.map { feed ->
+        var first = Int.MAX_VALUE
+        var last = Int.MIN_VALUE
+        for (svc in feed.services) {
+            first = minOf(first, svc.startDate, svc.addedDates.firstOrNull() ?: Int.MAX_VALUE)
+            last = maxOf(last, svc.endDate, svc.addedDates.lastOrNull() ?: Int.MIN_VALUE)
         }
-        return start to end
+        FeedCoverage(first, last, feed.routes.map { it.type }.distinct().toIntArray())
     }
 
     // Groups one feed's stop_times into per-trip sequences, repairs times,

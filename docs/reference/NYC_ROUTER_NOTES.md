@@ -29,10 +29,15 @@ or imply it is accurate or timely. Logos and line symbols need a licence.
 ## Date window and coverage
 
 `routerBench -PwindowStart=YYYY-MM-DD -PwindowDays=30` keeps only trips that run
-in the window (plus a day either side). The model covers the dates **every**
-feed has, narrowed to the window; a query outside them gets
-`422 date_not_covered`. New York's bus zips end months before its subway, so an
-expired bus feed closes the whole region rather than answering without buses.
+in the window (plus a day either side). The model covers the dates **any** feed
+has, narrowed to the window; a query outside them gets `422 date_not_covered`.
+When only some feeds reach the date, the answer comes with
+`X-Krail-Missing-Modes` (product classes) and
+`RegionTripService.missingModes(date)`: New York's bus zips end months before
+its subway, and a rail answer must say buses were not considered. The
+`JourneyList` proto has no field for it, so a client that ignores the header
+would not show it. A rebuild after a feed expires loses those trips and
+`SnapshotCheck` keeps the old snapshot until someone deletes it.
 
 Prefer 30 days: with a weekly rebuild it survives two or three failed runs.
 

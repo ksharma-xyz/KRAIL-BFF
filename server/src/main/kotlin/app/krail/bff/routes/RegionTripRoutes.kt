@@ -22,6 +22,9 @@ private val STOP_ID_REGEX = Regex("^[A-Za-z0-9:_-]{1,48}$")
 private val DATE_REGEX = Regex("^\\d{8}$")
 private val TIME_REGEX = Regex("^([01]\\d|2[0-3])[0-5]\\d$")
 
+/** KRAIL product classes (1 train, 2 metro, 5 bus, ...) left out of the answer. */
+internal const val MISSING_MODES_HEADER = "X-Krail-Missing-Modes"
+
 private const val INVALID_STOP_ID_BODY =
     "{\"error\":{\"code\":\"invalid_stop_id\"," +
         "\"message\":\"origin and destination must be stop ids (letters, digits, ':', '_', '-'), 1-48 chars\"}}"
@@ -47,7 +50,8 @@ private const val INVALID_TIME_BODY =
  *   origin/destination: "{PREFIX}:"-prefixed stop or station id (prefix optional)
  *   date: YYYYMMDD, time: HHmm — default to now in the region's timezone
  *   Returns JourneyList protobuf bytes; errors are JSON envelopes, including
- *   422 `date_not_covered` for a date outside the loaded timetables.
+ *   422 `date_not_covered` for a date outside the loaded timetables. When only
+ *   some feeds reach the date, 200 with [MISSING_MODES_HEADER].
  */
 fun Application.configureRegionTripRoutes() {
     val services = LinkedHashMap<String, RegionTripService>()
@@ -134,12 +138,19 @@ internal fun Application.regionTripRoutes(spec: RegionSpec, service: RegionTripS
             }
 
             // An empty list would read as "no trips run"; say we do not know.
-            if (!service.covers(date ?: service.today())) {
+            val queryDate = date ?: service.today()
+            if (!service.covers(queryDate)) {
                 return@get call.respondText(
                     text = DATE_NOT_COVERED_BODY,
                     contentType = ContentType.Application.Json,
                     status = HttpStatusCode.UnprocessableEntity,
                 )
+            }
+
+            // The JourneyList proto has no field for this, so it travels as a header.
+            val missing = service.missingModes(queryDate)
+            if (missing.isNotEmpty()) {
+                call.response.headers.append(MISSING_MODES_HEADER, missing.joinToString(","))
             }
 
             val journeyList = service.planProto(originId, destinationId, date, time)

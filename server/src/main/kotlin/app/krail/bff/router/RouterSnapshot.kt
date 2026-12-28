@@ -19,7 +19,8 @@ object RouterSnapshot {
     private const val MAGIC = 0x4B_52_56_52 // "KRVR"
     // v2: adds stopTimeFlags (pickup/drop-off restrictions per stop time).
     // v3: adds stopChangeSeconds and trip continuations.
-    const val FORMAT_VERSION = 3
+    // v4: adds per-feed coverage to the header.
+    const val FORMAT_VERSION = 4
     private const val BUFFER_SIZE = 1 shl 20
 
     fun write(model: RouterModel, path: Path) {
@@ -31,6 +32,12 @@ object RouterSnapshot {
             out.writeInt(model.meta.calendarStart)
             out.writeInt(model.meta.calendarEnd)
             out.writeLong(model.meta.builtAtEpochSec)
+            out.writeInt(model.meta.feeds.size)
+            for (feed in model.meta.feeds) {
+                out.writeInt(feed.start)
+                out.writeInt(feed.end)
+                out.writeInts(feed.routeTypes)
+            }
 
             out.writeStrings(model.stopIds)
             out.writeStrings(model.stopNames)
@@ -105,6 +112,9 @@ object RouterSnapshot {
                 calendarStart = input.readInt(),
                 calendarEnd = input.readInt(),
                 builtAtEpochSec = input.readLong(),
+                feeds = List(input.readSize(sizeLimit)) {
+                    FeedCoverage(input.readInt(), input.readInt(), input.readInts(sizeLimit))
+                },
             )
 
             val stopIds = input.readStrings(sizeLimit)
