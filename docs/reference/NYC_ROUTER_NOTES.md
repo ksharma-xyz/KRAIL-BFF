@@ -60,6 +60,27 @@ This was macOS, not a 1 GB Linux container; check there before relying on it.
 Without a heap flag Java takes a quarter of the container's memory, which is
 too little for both cities.
 
+## Walking, change times and options
+
+Measured on Melbourne and New York (76 trips, 29 Dec 2026):
+
+| Change radius / end-walk limit | Sooner than 350/350 | Snapshot | Heap | p95 |
+|---|---|---|---|---|
+| 350 / 350 | - | 122 + 70 MB | 163 + 103 MB | 32, 22 ms |
+| 350 / 600 | 2 trips, 4 and 20 min | same | same | same |
+| 350 / 900 (chosen) | 3 trips, 7 to 20 min | same | same | 33, 22 ms |
+| 600 / 900 | 1 more, 2 min | +4 MB | +5 MB | 34, 24 ms |
+| 900 / 900 | 2 more minutes on 2 trips | +11 MB | +13 MB | 36, 23 ms |
+
+Cards are ordered by arrival: the best journey for each number of changes, then
+a second query without the fastest journey's lines adds other ways arriving
+within 10 minutes of it. That doubles the query time.
+
+The change rules cost little: of 76 trips, 8 had a change of a minute or less
+before and 5 after (the rest the feeds allow). Seven arrive later, the largest
+by 18 minutes on LIRR, whose feed asks 5 minutes at Jamaica unless the
+connection is listed as guaranteed.
+
 ## Getting snapshots to the server (not built yet)
 
 1. A weekly scheduled job downloads the zips and runs `routerBench` over the

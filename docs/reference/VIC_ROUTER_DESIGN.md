@@ -152,10 +152,11 @@ generated:
 
 | Constant | Value | Note |
 |---|---|---|
-| Proximity radius | 350 m | Grid-bucketed haversine, 3×3 cell neighbourhood |
+| Proximity radius | 350 m | Changes between vehicles. Grid-bucketed haversine, 3×3 cell neighbourhood |
+| Walk limit at the ends | 900 m | To the first stop and from the last; found per query, ×1.25 detour beyond 350 m |
 | Walk speed | 1.33 m/s | |
 | Interchange buffer | +60 s | Added to every generated edge |
-| Same-stop transfer | 0 s | Known gap — see §11 |
+| Minimum change | 120 s | Same stop or between platforms; the feed's own stop-to-itself time wins; in-seat (type 4) and timed (type 1) trip pairs need none |
 | Stop-merge distance | 50 m | Same raw id across feeds + within 50 m ⇒ same physical stop |
 | Curated precedence | `putIfAbsent` | If a future dataset ships real type-0/1/2 rows, they win over generated edges |
 
@@ -261,8 +262,8 @@ makes GC visible.
 - ~~pickup_type / drop_off_type unread~~ **Closed**: parsed and enforced
   since snapshot FORMAT_VERSION 2 (§3). Folder 5 (Regional Coach) is now
   unblocked on this axis, though still unscoped.
-- **Same-stop transfers are 0 s** (generated stop-to-stop edges carry the
-  60 s buffer; same-platform reboard has none). Revisit with GTFS-RT.
+- **Straight-line walking**: the 900 m end walks ignore rivers, rail lines and
+  missing footbridges; street data would be needed.
 - **Arrival-overtaking within a pattern**: the scan rides the earliest-
   *departing* catchable trip; at a non-FIFO position a later-departing trip
   of the same pattern that *arrives* earlier is never adopted, so its better

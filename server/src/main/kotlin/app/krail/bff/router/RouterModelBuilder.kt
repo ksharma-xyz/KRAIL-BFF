@@ -14,6 +14,11 @@ class TransferConfig(
     val bufferSeconds: Int = 60,
     /** Same raw stop id in two feeds closer than this = same physical stop. */
     val mergeDistanceMeters: Double = 50.0,
+    /**
+     * Least time to change vehicles, at one stop or between platforms, where
+     * the feed gives none of its own.
+     */
+    val minChangeSeconds: Int = 120,
 )
 
 /**
@@ -235,6 +240,27 @@ object RouterModelBuilder {
         val stopIdLookup = HashMap<String, IntArray>(lookup.size * 2)
         for ((id, vec) in lookup) stopIdLookup[id] = vec.toArray().distinct().toIntArray()
 
+        // -- Change times and continuations -----------------------------------
+        val stopChangeSeconds = IntArray(stopCount) { config.minChangeSeconds }
+        feeds.forEachIndexed { f, feed ->
+            for ((stop, sec) in feed.changeSeconds) stopChangeSeconds[feedStopGlobal[f][stop]] = sec
+        }
+        val tripIndex = HashMap<Pair<Int, String>, Int>()
+        val serviceFeed = IntArray(services.size)
+        feeds.forEachIndexed { f, feed ->
+            serviceFeed.fill(f, feedServiceOffset[f], feedServiceOffset[f] + feed.services.size)
+        }
+        for (t in 0 until totalTrips) tripIndex[serviceFeed[tripServices[t]] to tripIds[t]!!] = t
+        val pairs = ArrayList<Long>()
+        feeds.forEachIndexed { f, feed ->
+            for (c in feed.continuations) {
+                val from = tripIndex[f to feed.trips[c.fromTrip].id] ?: continue
+                val to = tripIndex[f to feed.trips[c.toTrip].id] ?: continue
+                pairs.add(pairKey(from, to))
+            }
+        }
+        val continuations = pairs.toLongArray().also { it.sort() }
+
         val (calStart, calEnd) = coveredDates(feeds, window)
 
         @Suppress("UNCHECKED_CAST")
@@ -267,6 +293,8 @@ object RouterModelBuilder {
             transferOffset = transferOffset,
             transferTarget = transferTarget,
             transferSeconds = transferSeconds,
+            stopChangeSeconds = stopChangeSeconds,
+            continuations = continuations,
             stopIdLookup = stopIdLookup,
         )
     }
@@ -417,7 +445,7 @@ object RouterModelBuilder {
                     if (j <= i) continue
                     val d = haversineMeters(lats[i], lons[i], lats[j], lons[j])
                     if (d > config.radiusMeters) continue
-                    val sec = ceil(d / config.walkSpeedMps).toInt() + config.bufferSeconds
+                    val sec = max(ceil(d / config.walkSpeedMps).toInt() + config.bufferSeconds, config.minChangeSeconds)
                     // Curated transfers.txt entries win over generated ones.
                     out.putIfAbsent(pairKey(i, j), sec)
                     out.putIfAbsent(pairKey(j, i), sec)

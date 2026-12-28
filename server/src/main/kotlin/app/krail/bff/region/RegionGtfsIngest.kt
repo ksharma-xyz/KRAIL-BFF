@@ -66,5 +66,7 @@ object RegionGtfsIngest {
         services = services,
         stopTimes = stopTimes,
         transfers = transfers,
+        changeSeconds = changeSeconds,
+        continuations = continuations,
     )
 }

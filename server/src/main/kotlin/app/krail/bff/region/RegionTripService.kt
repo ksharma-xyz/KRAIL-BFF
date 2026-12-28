@@ -2,6 +2,8 @@ package app.krail.bff.region
 
 import app.krail.bff.mapper.RegionJourneyListMapper
 import app.krail.bff.proto.JourneyList
+import app.krail.bff.router.Journey
+import app.krail.bff.router.JourneyLeg
 import app.krail.bff.router.RaptorRouter
 import app.krail.bff.router.RouterModel
 import app.krail.bff.router.RouterModelMeta
@@ -12,6 +14,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.BitSet
 
 /**
  * Plans one region's journeys against an in-memory [RouterModel] and shapes
@@ -70,9 +73,9 @@ class RegionTripService(
     fun knowsStop(id: String): Boolean = model.stopsForId(id).isNotEmpty()
 
     /**
-     * Diacritic-insensitive substring search over stop names, for the Router
-     * Lab dev dashboard's autocomplete. Linear scan — dev tooling, ≤~50k
-     * names per region.
+     * Diacritic-insensitive substring search over stop names. Linear scan,
+     * ≤~50k names per region. Hits carry the modes and lines that call, which
+     * tell apart two stops of the same name.
      */
     fun searchStops(query: String, limit: Int = 20): List<RegionStopHit> {
         val q = foldForSearch(query)
@@ -81,12 +84,16 @@ class RegionTripService(
         val names = foldedNames
         for (i in names.indices) {
             if (names[i].contains(q)) {
+                val routes = routesAt(i)
                 hits.add(
                     RegionStopHit(
                         id = "$prefix:${model.stopIds[i]}",
                         name = model.stopNames[i],
                         lat = model.stopLats[i],
                         lon = model.stopLons[i],
+                        modes = routes.map { RegionJourneyListMapper.productClass(model.routeTypes[it]) }
+                            .distinct().sorted(),
+                        lines = routes.map(::lineName).distinct().sorted(),
                     )
                 )
                 if (hits.size >= limit) break
@@ -100,7 +107,21 @@ class RegionTripService(
      * there, never an exception here); [time] is validated HHmm. Both default
      * to "now" in the region's timezone.
      */
-    fun planProto(originId: String, destinationId: String, date: LocalDate?, time: String?): JourneyList {
+    fun planProto(originId: String, destinationId: String, date: LocalDate?, time: String?): JourneyList =
+        planProto(listOf(originId), listOf(destinationId), date, time)
+
+    /**
+     * Plans from any of [originIds] to any of [destinationIds], for a place
+     * that is several stops. Unknown ids are ignored. Journeys are ordered by
+     * arrival: the best for each number of changes, then other lines arriving
+     * within [ALTERNATIVE_WINDOW_SECONDS] of the fastest.
+     */
+    fun planProto(
+        originIds: List<String>,
+        destinationIds: List<String>,
+        date: LocalDate?,
+        time: String?,
+    ): JourneyList {
         val now = clock()
         val nowLocal = now.atZone(zone)
         val queryDate = date ?: nowLocal.toLocalDate()
@@ -108,15 +129,41 @@ class RegionTripService(
             ?: nowLocal.toLocalTime()
         val departure = queryDate.atTime(wallTime).atZone(zone).toInstant()
         val depSec = (departure.epochSecond - ServiceDay.start(queryDate, zone).epochSecond).toInt()
-        val journeys = router.plan(
-            originId, destinationId, queryDate, depSec,
-            dayOffsets = ServiceDay.offsets(queryDate, zone),
-        )
-            .sortedBy { it.arrSec } // fastest arrival first — card order for the client
+        val sources = stopsFor(originIds)
+        val targets = stopsFor(destinationIds)
+        if (sources.isEmpty() || targets.isEmpty()) return mapper.toProto(model, emptyList(), queryDate, now)
+        val offsets = ServiceDay.offsets(queryDate, zone)
+        fun plan(banned: BitSet?) =
+            router.planStops(sources, targets, queryDate, depSec, dayOffsets = offsets, bannedRoutes = banned)
+        val journeys = withAlternatives(plan(null), ::plan)
         return mapper.toProto(model, journeys, queryDate, now)
     }
 
+    /** Asks again without the fastest journey's lines, to surface the next way there. */
+    private fun withAlternatives(found: List<Journey>, plan: (BitSet) -> List<Journey>): List<Journey> {
+        val fastest = found.minByOrNull { it.arrSec } ?: return found
+        val used = fastest.legs.filterIsInstance<JourneyLeg.Transit>().map { lineName(it.route) }.toSet()
+        val banned = BitSet(model.routeIds.size)
+        for (route in model.routeIds.indices) if (lineName(route) in used) banned.set(route)
+        val others = plan(banned).filter { it.arrSec <= fastest.arrSec + ALTERNATIVE_WINDOW_SECONDS }
+        return (found + others).distinctBy { it.legs }.sortedBy { it.arrSec }
+    }
+
+    private fun stopsFor(ids: List<String>): IntArray =
+        ids.flatMap { model.stopsForId(it).asList() }.distinct().toIntArray()
+
+    private fun routesAt(stop: Int): List<Int> =
+        (model.stopAdjOffset[stop] until model.stopAdjOffset[stop + 1])
+            .map { model.patternRoute[model.adjPattern[it]] }
+            .distinct()
+
+    private fun lineName(route: Int): String =
+        model.routeShortNames[route].ifBlank { model.routeLongNames[route] }
+
     companion object {
+        /** Longest walk, straight line, to the first stop and from the last. */
+        const val WALK_LIMIT_METERS: Double = RaptorRouter.WALK_LIMIT_METERS
+        private const val ALTERNATIVE_WINDOW_SECONDS = 10 * 60
         private val COMBINING_MARKS = Regex("\\p{Mn}+")
 
         /** Unicode NFD fold: decompose, strip combining marks, lowercase. */
@@ -127,4 +174,12 @@ class RegionTripService(
     }
 }
 
-data class RegionStopHit(val id: String, val name: String, val lat: Double, val lon: Double)
+data class RegionStopHit(
+    val id: String,
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    /** KRAIL product classes serving the stop (1 train, 4 light rail, 5 bus, ...). */
+    val modes: List<Int> = emptyList(),
+    val lines: List<String> = emptyList(),
+)
